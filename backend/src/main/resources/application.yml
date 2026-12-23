@@ -1,0 +1,153 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: careerpilot-ai
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/careerpilot_ai?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: careerpilot-pool
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:10000}
+      idle-timeout: ${DB_IDLE_TIMEOUT_MS:300000}
+      max-lifetime: ${DB_MAX_LIFETIME_MS:1200000}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 1
+    locations: classpath:db/migration
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 5MB
+      max-request-size: 6MB
+  mail:
+    host: ${SPRING_MAIL_HOST:}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${SPRING_MAIL_SMTP_AUTH:true}
+          starttls:
+            enable: ${SPRING_MAIL_STARTTLS_ENABLE:true}
+          connectiontimeout: ${SPRING_MAIL_CONNECT_TIMEOUT_MS:5000}
+          timeout: ${SPRING_MAIL_READ_TIMEOUT_MS:8000}
+          writetimeout: ${SPRING_MAIL_WRITE_TIMEOUT_MS:8000}
+
+management:
+  health:
+    mail:
+      enabled: ${MAIL_HEALTH_ENABLED:false}
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+  info:
+    env:
+      enabled: false
+
+careerpilot:
+  security:
+    jwt-secret: ${JWT_SECRET:}
+    jwt-expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+    remember-me-expiration-ms: ${JWT_REMEMBER_EXPIRATION_MS:604800000}
+    cookie-name: ${JWT_COOKIE_NAME:careerpilot_access_token}
+    cookie-secure: ${JWT_COOKIE_SECURE:false}
+    cookie-same-site: ${JWT_COOKIE_SAME_SITE:Lax}
+    frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+    password-reset-expiration-minutes: ${PASSWORD_RESET_EXPIRATION_MINUTES:15}
+    hsts-enabled: ${SECURITY_HSTS_ENABLED:false}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8501,http://127.0.0.1:8501}
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    from-address: ${MAIL_FROM_ADDRESS:}
+    from-name: ${MAIL_FROM_NAME:CareerPilot AI}
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    trust-proxy-headers: ${RATE_LIMIT_TRUST_PROXY_HEADERS:false}
+    login-per-minute: ${RATE_LIMIT_LOGIN_PER_MIN:10}
+    register-per-hour: ${RATE_LIMIT_REGISTER_PER_HOUR:10}
+    forgot-password-per-hour: ${RATE_LIMIT_FORGOT_PASSWORD_PER_HOUR:5}
+    reset-password-per-hour: ${RATE_LIMIT_RESET_PASSWORD_PER_HOUR:10}
+    assistant-per-minute: ${RATE_LIMIT_ASSISTANT_PER_MIN:15}
+    resume-ai-per-minute: ${RATE_LIMIT_RESUME_AI_PER_MIN:10}
+    interview-ai-per-minute: ${RATE_LIMIT_INTERVIEW_AI_PER_MIN:20}
+    planner-ai-per-minute: ${RATE_LIMIT_PLANNER_AI_PER_MIN:10}
+    roadmap-ai-per-minute: ${RATE_LIMIT_ROADMAP_AI_PER_MIN:10}
+    job-finder-refresh-per-minute: ${RATE_LIMIT_JOBFINDER_REFRESH_PER_MIN:3}
+  ai:
+    provider: ${AI_PROVIDER:groq}
+    fallback-providers: ${AI_FALLBACK_PROVIDERS:openrouter,gemini}
+    max-retries: ${AI_MAX_RETRIES:2}
+    retry-delay-ms: ${AI_RETRY_DELAY_MS:500}
+    connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:8000}
+    read-timeout-ms: ${AI_READ_TIMEOUT_MS:20000}
+    groq:
+      api-key: ${GROQ_API_KEY:}
+      model: ${GROQ_MODEL:openai/gpt-oss-120b}
+      base-url: https://api.groq.com/openai/v1
+    openrouter:
+      api-key: ${OPENROUTER_API_KEY:}
+      model: ${OPENROUTER_MODEL:openrouter/free}
+      base-url: https://openrouter.ai/api/v1
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+      base-url: https://generativelanguage.googleapis.com/v1beta
+  jobfinder:
+    cache-ttl-minutes: ${JOBFINDER_CACHE_TTL_MINUTES:180}
+    source-timeout-ms: ${JOBFINDER_SOURCE_TIMEOUT_MS:6000}
+    http-read-timeout-ms: ${JOBFINDER_HTTP_READ_TIMEOUT_MS:15000}
+    per-board-timeout-ms: ${JOBFINDER_PER_BOARD_TIMEOUT_MS:18000}
+    adapter-timeout-ms: ${JOBFINDER_ADAPTER_TIMEOUT_MS:42000}
+    overall-refresh-timeout-ms: ${JOBFINDER_OVERALL_REFRESH_TIMEOUT_MS:50000}
+    max-concurrency: ${JOBFINDER_MAX_CONCURRENCY:9}
+    board-concurrency: ${JOBFINDER_BOARD_CONCURRENCY:6}
+    arbeitnow-max-pages: ${JOBFINDER_ARBEITNOW_MAX_PAGES:1}
+    smartrecruiters-india-max-pages: ${JOBFINDER_SR_INDIA_MAX_PAGES:3}
+    verified-registry-enabled: ${JOBFINDER_VERIFIED_REGISTRY_ENABLED:true}
+    greenhouse-include-content: ${JOBFINDER_GREENHOUSE_INCLUDE_CONTENT:false}
+    himalayas-enabled: ${JOBFINDER_HIMALAYAS_ENABLED:true}
+    himalayas-limit-per-query: ${JOBFINDER_HIMALAYAS_LIMIT:50}
+    remotive-enabled: ${JOBFINDER_REMOTIVE_ENABLED:true}
+    jobicy-enabled: ${JOBFINDER_JOBICY_ENABLED:true}
+    remoteok-enabled: ${JOBFINDER_REMOTEOK_ENABLED:true}
+    arbeitnow-enabled: ${JOBFINDER_ARBEITNOW_ENABLED:true}
+    greenhouse-boards: ${JOBFINDER_GREENHOUSE_BOARDS:}
+    lever-sites: ${JOBFINDER_LEVER_SITES:}
+    ashby-boards: ${JOBFINDER_ASHBY_BOARDS:}
+    smartrecruiters-companies: ${JOBFINDER_SMARTRECRUITERS_COMPANIES:}
+    adzuna:
+      app-id: ${ADZUNA_APP_ID:}
+      app-key: ${ADZUNA_APP_KEY:}
+    jooble:
+      api-key: ${JOOBLE_API_KEY:}

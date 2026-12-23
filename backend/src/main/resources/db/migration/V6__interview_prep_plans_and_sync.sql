@@ -1,0 +1,70 @@
+-- Phase 4C: Personalized interview preparation plans, tasks, and idempotent planner synchronization.
+-- Strictly additive migration: preserves all existing sessions, questions, evaluations,
+-- resumes, jobs, skills, and planner tasks intact.
+
+CREATE TABLE IF NOT EXISTS interview_prep_plans (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    resume_id BIGINT NULL,
+    job_application_id BIGINT NULL,
+    job_listing_id BIGINT NULL,
+    title VARCHAR(200) NOT NULL,
+    target_role VARCHAR(180) NOT NULL,
+    role_track VARCHAR(60) NOT NULL DEFAULT 'CUSTOM',
+    company VARCHAR(150) NULL,
+    company_category VARCHAR(40) NOT NULL DEFAULT 'GENERAL',
+    interview_date DATE NOT NULL,
+    daily_minutes INT NOT NULL,
+    selected_topics_json LONGTEXT NULL,
+    job_description LONGTEXT NULL,
+    jd_is_partial BOOLEAN NOT NULL DEFAULT FALSE,
+    source_attribution VARCHAR(200) NULL,
+    weak_topics_snapshot_json LONGTEXT NULL,
+    final_checklist_json LONGTEXT NULL,
+    grounding_summary_json LONGTEXT NULL,
+    status VARCHAR(25) NOT NULL DEFAULT 'ACTIVE',
+    generation_provider VARCHAR(40) NULL,
+    generation_model VARCHAR(120) NULL,
+    prompt_version VARCHAR(40) NULL,
+    client_request_id VARCHAR(64) NULL,
+    generation_in_progress_since DATETIME(6) NULL,
+    generation_lock_token VARCHAR(64) NULL,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uk_ipp_user_req (user_id, client_request_id),
+    INDEX idx_ipp_user_created (user_id, created_at),
+    CONSTRAINT fk_ipp_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ipp_resume FOREIGN KEY (resume_id) REFERENCES resumes(id) ON DELETE SET NULL,
+    CONSTRAINT fk_ipp_job_app FOREIGN KEY (job_application_id) REFERENCES job_applications(id) ON DELETE SET NULL,
+    CONSTRAINT fk_ipp_job_listing FOREIGN KEY (job_listing_id) REFERENCES job_finder_listings(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS interview_prep_plan_tasks (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    plan_id BIGINT NOT NULL,
+    user_id BIGINT NOT NULL,
+    day_number INT NOT NULL,
+    scheduled_date DATE NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    description TEXT NULL,
+    task_category VARCHAR(40) NOT NULL,
+    estimated_minutes INT NOT NULL,
+    priority VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+    topic VARCHAR(120) NULL,
+    completed BOOLEAN NOT NULL DEFAULT FALSE,
+    completed_at DATETIME(6) NULL,
+    planner_task_id BIGINT NULL,
+    synced_at DATETIME(6) NULL,
+    task_order INT NOT NULL DEFAULT 1,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    INDEX idx_ippt_plan_day (plan_id, day_number, task_order),
+    INDEX idx_ippt_user (user_id),
+    INDEX idx_ippt_planner (planner_task_id),
+    CONSTRAINT fk_ippt_plan FOREIGN KEY (plan_id) REFERENCES interview_prep_plans(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ippt_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ippt_planner FOREIGN KEY (planner_task_id) REFERENCES planner_tasks(id) ON DELETE SET NULL
+);
+
+ALTER TABLE planner_tasks ADD COLUMN source_ref_key VARCHAR(120) NULL;
+ALTER TABLE planner_tasks ADD CONSTRAINT uk_pt_user_source_ref UNIQUE (user_id, source_ref_key);

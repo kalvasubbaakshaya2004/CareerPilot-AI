@@ -1,0 +1,42 @@
+# Production profile — strict HTTPS security, zero fallback secrets, Swagger disabled.
+# Activate with SPRING_PROFILES_ACTIVE=prod
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    show-sql: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  info:
+    env:
+      enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+careerpilot:
+  security:
+    jwt-secret: ${JWT_SECRET}
+    cookie-secure: ${JWT_COOKIE_SECURE:true}
+    cookie-same-site: ${JWT_COOKIE_SAME_SITE:Lax}
+    hsts-enabled: ${SECURITY_HSTS_ENABLED:true}
+    frontend-base-url: ${FRONTEND_BASE_URL}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+logging:
+  level:
+    root: WARN
+    com.careerpilot: INFO
+    org.springframework.security: WARN

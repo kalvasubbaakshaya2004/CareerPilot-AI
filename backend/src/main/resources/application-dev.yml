@@ -1,0 +1,17 @@
+# Development profile (local HTTP workspace)
+careerpilot:
+  security:
+    cookie-secure: ${JWT_COOKIE_SECURE:false}
+    hsts-enabled: false
+    frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
+logging:
+  level:
+    com.careerpilot: INFO
+    org.springframework.security: INFO

@@ -1,0 +1,74 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:careerpilot_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+careerpilot:
+  security:
+    jwt-secret: test-jwt-signing-secret-key-with-more-than-32-bytes-for-hs256
+    jwt-expiration-ms: 86400000
+    remember-me-expiration-ms: 604800000
+    cookie-name: careerpilot_access_token
+    cookie-secure: false
+    cookie-same-site: Lax
+    frontend-base-url: http://localhost:5173
+    password-reset-expiration-minutes: 15
+    hsts-enabled: false
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173
+  mail:
+    enabled: false
+  rate-limit:
+    enabled: false
+  ai:
+    provider: gemini
+    fallback-providers: openrouter,groq
+    max-retries: 1
+    retry-delay-ms: 0
+    connect-timeout-ms: 5000
+    read-timeout-ms: 10000
+    gemini:
+      api-key: test-key
+      model: gemini-3.5-flash-lite
+    groq:
+      api-key:
+      model: openai/gpt-oss-120b
+    openrouter:
+      api-key:
+      model: openrouter/free
+  jobfinder:
+    cache-ttl-minutes: 180
+    source-timeout-ms: 3000
+    max-concurrency: 4
+    board-concurrency: 1
+    http-read-timeout-ms: 10000
+    per-board-timeout-ms: 10000
+    adapter-timeout-ms: 20000
+    arbeitnow-max-pages: 2
+    smartrecruiters-india-max-pages: 4
+    verified-registry-enabled: false
+    himalayas-enabled: false
+    remotive-enabled: false
+    jobicy-enabled: false
+    remoteok-enabled: false
+    arbeitnow-enabled: false
+    greenhouse-boards: []
+    lever-sites: []
+    ashby-boards: []
+    smartrecruiters-companies: []
+    adzuna:
+      app-id:
+      app-key:
+    jooble:
+      api-key:
+

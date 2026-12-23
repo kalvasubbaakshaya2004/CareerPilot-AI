@@ -1,0 +1,61 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!frontend-react/.env.example
+*.env.local
+
+# Database Backups & Dumps (preserve migrations and schema template)
+*.sql
+*.bak
+*.dump
+!database/schema.sql
+!backend/src/main/resources/db/migration/*.sql
+careerpilot_ai_backup*.sql
+
+# Uploaded / Personal Documents & Resumes
+uploads/
+resumes_private/
+*.pdf
+*.docx
+*.doc
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# Java / Maven
+backend/target/
+*.jar
+*.war
+*.class
+.mvn/timing.properties
+hs_err_pid*
+
+# Node / React Build & Coverage
+frontend-react/node_modules/
+frontend-react/dist/
+frontend-react/coverage/
+
+# Test Artifacts & Screenshots
+test-results/
+playwright-report/
+playwright/
+screenshots/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+backend/logs/
+*.log
