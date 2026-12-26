@@ -1,5 +1,6 @@
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${PORT:${SERVER_PORT:8080}}
+  address: ${SERVER_ADDRESS:0.0.0.0}
   shutdown: graceful
   error:
     include-stacktrace: never
@@ -89,8 +90,10 @@ careerpilot:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8501,http://127.0.0.1:8501}
   mail:
     enabled: ${MAIL_ENABLED:false}
+    provider: ${MAIL_PROVIDER:smtp}
     from-address: ${MAIL_FROM_ADDRESS:}
     from-name: ${MAIL_FROM_NAME:CareerPilot AI}
+    resend-api-key: ${RESEND_API_KEY:}
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     trust-proxy-headers: ${RATE_LIMIT_TRUST_PROXY_HEADERS:false}

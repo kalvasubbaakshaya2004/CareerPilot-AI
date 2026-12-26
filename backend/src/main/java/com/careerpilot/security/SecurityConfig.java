@@ -106,7 +106,22 @@ public class SecurityConfig {
                         if (uri != null && (uri.startsWith("/swagger-ui") || uri.startsWith("/v3/api-docs"))) {
                             return;
                         }
-                        res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+                        if (uri != null && (uri.startsWith("/api/") || uri.equals("/api") || uri.startsWith("/actuator/") || uri.equals("/actuator"))) {
+                            res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+                            return;
+                        }
+                        res.setHeader(
+                                "Content-Security-Policy",
+                                "default-src 'self'; "
+                                        + "script-src 'self'; "
+                                        + "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                                        + "font-src 'self' https://fonts.gstatic.com data:; "
+                                        + "img-src 'self' data: https:; "
+                                        + "connect-src 'self'; "
+                                        + "frame-ancestors 'none'; "
+                                        + "base-uri 'self'; "
+                                        + "form-action 'self'"
+                        );
                     });
                 })
                 .authorizeHttpRequests(auth -> auth

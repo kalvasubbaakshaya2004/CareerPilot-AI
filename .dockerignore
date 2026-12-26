@@ -1,0 +1,71 @@
+# =============================================================================
+# CareerPilot AI — Docker Build Context Exclusions
+# Never send secrets, backups, resumes, legacy frontend, or local caches.
+# =============================================================================
+
+# Version control & editor metadata
+.git/
+.github/
+.gitignore
+.vscode/
+.idea/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db
+
+# Environment files & credentials (NEVER bake into image)
+.env
+.env.*
+frontend-react/.env
+frontend-react/.env.*
+*.env.local
+*.pem
+*.key
+*.p12
+*.jks
+
+# Database backups, dumps & local SQL
+*.sql
+*.bak
+*.dump
+!backend/src/main/resources/db/migration/*.sql
+
+# Personal documents, resumes & uploads
+uploads/
+resumes_private/
+*.pdf
+*.docx
+*.doc
+
+# Build outputs & local dependencies (rebuilt cleanly inside Docker)
+frontend-react/node_modules/
+frontend-react/dist/
+frontend-react/coverage/
+backend/target/
+backend/src/main/resources/static/
+backend/.mvn/timing.properties
+*.jar
+*.war
+*.class
+
+# Legacy Python Streamlit frontend & Python caches
+frontend/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Logs, docs & test artifacts
+logs/
+backend/logs/
+*.log
+docs/
+scripts/
+database/
+test-results/
+playwright-report/
+playwright/
+screenshots/
+README.md

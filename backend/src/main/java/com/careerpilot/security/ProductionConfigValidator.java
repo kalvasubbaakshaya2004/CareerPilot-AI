@@ -97,14 +97,28 @@ public class ProductionConfigValidator {
         }
 
         if (emailProperties.isEnabled()) {
-            if (!StringUtils.hasText(mailHost)) {
-                problems.add("SPRING_MAIL_HOST must be set when MAIL_ENABLED=true.");
-            }
-            if (!StringUtils.hasText(mailUsername)) {
-                problems.add("SPRING_MAIL_USERNAME must be set when MAIL_ENABLED=true.");
-            }
-            if (!StringUtils.hasText(mailPassword)) {
-                problems.add("SPRING_MAIL_PASSWORD must be set when MAIL_ENABLED=true.");
+            String provider = emailProperties.getProvider() == null
+                    ? "smtp"
+                    : emailProperties.getProvider().trim().toLowerCase(Locale.ROOT);
+            if ("resend".equals(provider)) {
+                if (!StringUtils.hasText(emailProperties.getResendApiKey())) {
+                    problems.add("RESEND_API_KEY must be set when MAIL_ENABLED=true and MAIL_PROVIDER=resend.");
+                }
+                if (!StringUtils.hasText(emailProperties.getFromAddress())) {
+                    problems.add("MAIL_FROM_ADDRESS must be set when MAIL_ENABLED=true and MAIL_PROVIDER=resend.");
+                }
+            } else if ("smtp".equals(provider)) {
+                if (!StringUtils.hasText(mailHost)) {
+                    problems.add("SPRING_MAIL_HOST must be set when MAIL_ENABLED=true and MAIL_PROVIDER=smtp.");
+                }
+                if (!StringUtils.hasText(mailUsername)) {
+                    problems.add("SPRING_MAIL_USERNAME must be set when MAIL_ENABLED=true and MAIL_PROVIDER=smtp.");
+                }
+                if (!StringUtils.hasText(mailPassword)) {
+                    problems.add("SPRING_MAIL_PASSWORD must be set when MAIL_ENABLED=true and MAIL_PROVIDER=smtp.");
+                }
+            } else {
+                problems.add("MAIL_PROVIDER must be either 'smtp' or 'resend'.");
             }
         }
 
