@@ -1,5 +1,6 @@
 package com.careerpilot.ai;
 
+import com.careerpilot.security.SecurityProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -14,10 +15,19 @@ public class OpenRouterAiClient extends AbstractOpenAiCompatibleClient {
 
     private static final String DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
     private static final String DEFAULT_MODEL = "openrouter/free";
+    private static final String DEFAULT_REFERER = "http://localhost:8501";
+
+    private final String httpReferer;
 
     @Autowired
-    public OpenRouterAiClient(RestClient aiRestClient, AiProperties properties, ObjectMapper objectMapper) {
-        this(aiRestClient, properties, objectMapper, Thread::sleep);
+    public OpenRouterAiClient(
+            RestClient aiRestClient,
+            AiProperties properties,
+            ObjectMapper objectMapper,
+            SecurityProperties securityProperties) {
+        super(aiRestClient, properties, objectMapper, Thread::sleep);
+        String configured = securityProperties != null ? securityProperties.getFrontendBaseUrl() : null;
+        this.httpReferer = (configured != null && !configured.isBlank()) ? configured.trim() : DEFAULT_REFERER;
     }
 
     OpenRouterAiClient(
@@ -26,6 +36,7 @@ public class OpenRouterAiClient extends AbstractOpenAiCompatibleClient {
             ObjectMapper objectMapper,
             AiRetrySupport.Sleeper sleeper) {
         super(aiRestClient, properties, objectMapper, sleeper);
+        this.httpReferer = DEFAULT_REFERER;
     }
 
     @Override
@@ -65,7 +76,7 @@ public class OpenRouterAiClient extends AbstractOpenAiCompatibleClient {
 
     @Override
     protected void applyExtraHeaders(HttpHeaders headers) {
-        headers.set("HTTP-Referer", "http://localhost:8501");
+        headers.set("HTTP-Referer", httpReferer);
         headers.set("X-Title", "CareerPilot AI");
     }
 }

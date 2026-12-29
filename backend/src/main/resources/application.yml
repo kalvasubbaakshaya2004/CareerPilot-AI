@@ -110,10 +110,14 @@ careerpilot:
   ai:
     provider: ${AI_PROVIDER:groq}
     fallback-providers: ${AI_FALLBACK_PROVIDERS:openrouter,gemini}
-    max-retries: ${AI_MAX_RETRIES:2}
-    retry-delay-ms: ${AI_RETRY_DELAY_MS:500}
-    connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:8000}
-    read-timeout-ms: ${AI_READ_TIMEOUT_MS:20000}
+    max-retries: ${AI_MAX_RETRIES:1}
+    retry-delay-ms: ${AI_RETRY_DELAY_MS:250}
+    connect-timeout-ms: ${AI_CONNECT_TIMEOUT_MS:5000}
+    read-timeout-ms: ${AI_READ_TIMEOUT_MS:12000}
+    total-deadline-ms: ${AI_TOTAL_DEADLINE_MS:38000}
+    retry-on-rate-limit: ${AI_RETRY_ON_429:false}
+    provider-cooldown-seconds: ${AI_PROVIDER_COOLDOWN_SECONDS:60}
+    bad-config-cooldown-seconds: ${AI_BAD_CONFIG_COOLDOWN_SECONDS:300}
     groq:
       api-key: ${GROQ_API_KEY:}
       model: ${GROQ_MODEL:openai/gpt-oss-120b}

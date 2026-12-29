@@ -28,6 +28,7 @@ public class AiCareerService {
     private final List<AiProviderClient> providerClients;
     private final AiProperties properties;
     private final ObjectMapper objectMapper;
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> providerCooldownUntilMs = new java.util.concurrent.ConcurrentHashMap<>();
 
     public AiCareerService(List<AiProviderClient> providerClients, AiProperties properties, ObjectMapper objectMapper) {
         this.providerClients = providerClients;
@@ -70,7 +71,7 @@ public class AiCareerService {
                 }
                 """;
         String roleContext = (targetRole == null || targetRole.isBlank()) ? "General Software/Tech Role" : targetRole;
-        String userPrompt = "Target Role: " + roleContext + "\n\nResume Content:\n" + truncate(resumeText, 12000);
+        String userPrompt = "Target Role: " + roleContext + "\n\nResume Content:\n" + truncate(resumeText, 8000);
 
         JsonNode root = callAndParse(systemPrompt, userPrompt);
         return new ResumeAnalysisResult(
@@ -101,8 +102,8 @@ public class AiCareerService {
                 "Target Role: %s\nCompany: %s\n\nResume:\n%s\n\nJob Description:\n%s",
                 safeStr(targetRole, "Not specified"),
                 safeStr(company, "Not specified"),
-                truncate(resumeText, 9000),
-                truncate(jobDescription, 6000)
+                truncate(resumeText, 7000),
+                truncate(jobDescription, 4500)
         );
 
         JsonNode root = callAndParse(systemPrompt, userPrompt);
@@ -573,7 +574,7 @@ public class AiCareerService {
                     .append(truncate(candidateContext, 2800)).append("\n</untrusted_resume_context>\n");
         }
         userPrompt.append("\nCandidate Written Answer:\n<untrusted_candidate_answer>\n")
-                .append(truncate(candidateAnswer, 6500)).append("\n</untrusted_candidate_answer>");
+                .append(truncate(candidateAnswer, 4000)).append("\n</untrusted_candidate_answer>");
 
         ParsedAiResult<RubricAnswerEvaluation> parsed = callAndParseWithMetadata(
                 systemPrompt,
@@ -780,7 +781,7 @@ public class AiCareerService {
 
         StringBuilder promptBuilder = new StringBuilder();
         promptBuilder.append("Focus Area: ").append(safeStr(focusArea, "GENERAL")).append("\n\n");
-        promptBuilder.append("Authenticated Candidate Context:\n").append(truncate(candidateContext, 5000)).append("\n\n");
+        promptBuilder.append("Authenticated Candidate Context:\n").append(truncate(candidateContext, 3500)).append("\n\n");
         if (history != null && !history.isEmpty()) {
             promptBuilder.append("Recent Conversation:\n");
             int start = Math.max(0, history.size() - 6);
@@ -827,7 +828,7 @@ public class AiCareerService {
                   "roleCategories": ["<SOFTWARE|ECE_CORE|ANALYTICS|TESTING_QA|DEVOPS_CLOUD|OTHER>", "..."]
                 }
                 """;
-        String userPrompt = "Resume Text:\n" + truncate(resumeText, 12000);
+        String userPrompt = "Resume Text:\n" + truncate(resumeText, 6500);
         JsonNode root = callAndParse(systemPrompt, userPrompt);
 
         double years = Math.max(0.0, Math.min(40.0, root.path("experienceYears").asDouble(0.0)));
@@ -910,86 +911,145 @@ public class AiCareerService {
             String systemPrompt,
             String userPrompt,
             Function<JsonNode, T> validator) {
-        List<AiProviderClient> ordered = resolveOrderedClients();
-        List<String> failures = new ArrayList<>();
-        AiServiceException lastError = null;
-        int attempted = 0;
+        long requestStartNs = System.nanoTime();
+        long deadlineMs = Math.max(5_000L, properties.getTotalDeadlineMs());
 
-        for (AiProviderClient client : ordered) {
-            if (!client.isConfigured()) {
-                log.debug("Skipping unconfigured AI provider '{}'.", client.providerName());
-                continue;
+        return AiRetrySupport.callWithDeadline(deadlineMs, () -> {
+            List<AiProviderClient> ordered = resolveOrderedClients();
+            List<AiProviderClient> configured = ordered.stream().filter(AiProviderClient::isConfigured).toList();
+            if (configured.isEmpty()) {
+                throw new AiServiceException(
+                        "No AI provider API key is configured. Add GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY to your .env file.",
+                        HttpStatus.SERVICE_UNAVAILABLE
+                );
             }
-            attempted++;
-            try {
-                AiProviderClient.AiRawResponse metaRaw = client.generateJsonWithMetadata(systemPrompt, userPrompt);
-                String raw;
-                String reportedModel;
-                if (metaRaw != null && metaRaw.content() != null) {
-                    raw = metaRaw.content();
-                    reportedModel = (metaRaw.model() != null && !metaRaw.model().isBlank())
-                            ? metaRaw.model().trim()
-                            : modelForProvider(client.providerName());
-                } else {
-                    raw = client.generateJson(systemPrompt, userPrompt);
-                    reportedModel = modelForProvider(client.providerName());
+
+            long nowMs = System.currentTimeMillis();
+            List<AiProviderClient> activeCandidates = new ArrayList<>();
+            if (properties.getProviderCooldownSeconds() > 0L) {
+                for (AiProviderClient c : configured) {
+                    Long until = providerCooldownUntilMs.get(c.providerName());
+                    if (until == null || nowMs >= until) {
+                        activeCandidates.add(c);
+                    } else {
+                        log.info("[AI-COOLDOWN] Skipping provider '{}' ({}s remaining)",
+                                c.providerName(), Math.max(1L, (until - nowMs + 999L) / 1000L));
+                    }
                 }
-                String cleaned = JsonUtils.extractJsonPayload(raw);
-                JsonNode root;
+            }
+            if (activeCandidates.isEmpty()) {
+                // If every configured provider is cooling down, still probe them in order so recovery works.
+                activeCandidates.addAll(configured);
+            }
+
+            List<String> failures = new ArrayList<>();
+            AiServiceException lastError = null;
+            int attempted = 0;
+
+            for (AiProviderClient client : activeCandidates) {
+                long remaining = AiRetrySupport.remainingMs();
+                if (attempted > 0 && remaining < 1_500L) {
+                    log.warn("[AI-DEADLINE] Stopping fallback chain; {}ms remaining before deadline.", remaining);
+                    failures.add(client.providerName() + ": skipped (request deadline reached)");
+                    break;
+                }
+                attempted++;
+                boolean isFallback = attempted > 1;
+                long providerStartNs = System.nanoTime();
                 try {
-                    root = objectMapper.readTree(cleaned);
-                } catch (Exception parseEx) {
-                    throw new AiServiceException(
-                            "AI response from '" + client.providerName() + "' was not valid JSON.",
-                            HttpStatus.BAD_GATEWAY,
-                            parseEx
-                    );
-                }
-                if (root == null || !root.isObject()) {
-                    throw new AiServiceException(
-                            "AI response from '" + client.providerName() + "' must be a JSON object.",
-                            HttpStatus.BAD_GATEWAY
-                    );
-                }
-                T validated;
-                try {
-                    validated = validator.apply(root);
+                    AiProviderClient.AiRawResponse metaRaw = client.generateJsonWithMetadata(systemPrompt, userPrompt);
+                    String raw;
+                    String reportedModel;
+                    if (metaRaw != null && metaRaw.content() != null) {
+                        raw = metaRaw.content();
+                        reportedModel = (metaRaw.model() != null && !metaRaw.model().isBlank())
+                                ? metaRaw.model().trim()
+                                : modelForProvider(client.providerName());
+                    } else {
+                        raw = client.generateJson(systemPrompt, userPrompt);
+                        reportedModel = modelForProvider(client.providerName());
+                    }
+                    String cleaned = JsonUtils.extractJsonPayload(raw);
+                    JsonNode root;
+                    try {
+                        root = objectMapper.readTree(cleaned);
+                    } catch (Exception parseEx) {
+                        throw new AiServiceException(
+                                "AI response from '" + client.providerName() + "' was not valid JSON.",
+                                HttpStatus.BAD_GATEWAY,
+                                parseEx
+                        );
+                    }
+                    if (root == null || !root.isObject()) {
+                        throw new AiServiceException(
+                                "AI response from '" + client.providerName() + "' must be a JSON object.",
+                                HttpStatus.BAD_GATEWAY
+                        );
+                    }
+                    T validated;
+                    try {
+                        validated = validator.apply(root);
+                    } catch (AiServiceException ex) {
+                        throw ex;
+                    } catch (IllegalArgumentException ex) {
+                        throw new AiServiceException(
+                                "AI response from '" + client.providerName() + "' failed validation: " + ex.getMessage(),
+                                HttpStatus.BAD_GATEWAY,
+                                ex
+                        );
+                    }
+                    providerCooldownUntilMs.remove(client.providerName());
+                    long totalMs = (System.nanoTime() - requestStartNs) / 1_000_000L;
+                    long providerMs = (System.nanoTime() - providerStartNs) / 1_000_000L;
+                    log.info("[AI-TOTAL] outcome=OK provider={} model={} fallback={} attempts={} providerMs={} totalMs={}",
+                            client.providerName(), reportedModel, isFallback, attempted, providerMs, totalMs);
+                    return new ParsedAiResult<>(validated, client.providerName(), reportedModel);
                 } catch (AiServiceException ex) {
-                    throw ex;
-                } catch (IllegalArgumentException ex) {
-                    throw new AiServiceException(
-                            "AI response from '" + client.providerName() + "' failed validation: " + ex.getMessage(),
-                            HttpStatus.BAD_GATEWAY,
-                            ex
-                    );
+                    long providerMs = (System.nanoTime() - providerStartNs) / 1_000_000L;
+                    recordProviderCooldown(client.providerName(), ex);
+                    log.warn("AI provider '{}' failed with status {}: {}",
+                            client.providerName(), ex.getStatus().value(), ex.getMessage());
+                    log.info("[AI-FALLBACK] provider={} status={} fallback={} ms={}",
+                            client.providerName(), ex.getStatus().value(), isFallback, providerMs);
+                    lastError = ex;
+                    failures.add(client.providerName() + ": " + ex.getMessage());
                 }
-                return new ParsedAiResult<>(validated, client.providerName(), reportedModel);
-            } catch (AiServiceException ex) {
-                log.warn("AI provider '{}' failed with status {}: {}",
-                        client.providerName(), ex.getStatus().value(), ex.getMessage());
-                lastError = ex;
-                failures.add(client.providerName() + ": " + ex.getMessage());
             }
-        }
 
-        if (attempted == 0) {
+            long totalMs = (System.nanoTime() - requestStartNs) / 1_000_000L;
+            log.warn("[AI-TOTAL] outcome=FAIL attempts={} totalMs={}", attempted, totalMs);
+
+            if (attempted == 1 && lastError != null) {
+                throw lastError;
+            }
+
+            HttpStatus status = failures.stream().anyMatch(f -> f.contains("503") || f.contains("unavailable"))
+                    ? HttpStatus.SERVICE_UNAVAILABLE
+                    : (lastError != null ? lastError.getStatus() : HttpStatus.GATEWAY_TIMEOUT);
             throw new AiServiceException(
-                    "No AI provider API key is configured. Add GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY to your .env file.",
-                    HttpStatus.SERVICE_UNAVAILABLE
+                    "All configured AI providers failed. " + String.join(" | ", failures),
+                    status,
+                    lastError
             );
-        }
-        if (attempted == 1 && lastError != null) {
-            throw lastError;
-        }
+        });
+    }
 
-        HttpStatus status = failures.stream().anyMatch(f -> f.contains("503") || f.contains("unavailable"))
-                ? HttpStatus.SERVICE_UNAVAILABLE
-                : lastError.getStatus();
-        throw new AiServiceException(
-                "All configured AI providers failed. " + String.join(" | ", failures),
-                status,
-                lastError
-        );
+    private void recordProviderCooldown(String providerName, AiServiceException ex) {
+        long baseCooldownSec = properties.getProviderCooldownSeconds();
+        if (baseCooldownSec <= 0L) {
+            return;
+        }
+        String msg = ex.getMessage() == null ? "" : ex.getMessage();
+        int statusVal = ex.getStatus().value();
+        long cooldownSec = 0L;
+        if (statusVal == 429) {
+            cooldownSec = baseCooldownSec;
+        } else if (msg.contains("HTTP 401") || msg.contains("HTTP 403") || msg.contains("HTTP 404")) {
+            cooldownSec = Math.max(baseCooldownSec, properties.getBadConfigCooldownSeconds());
+        }
+        if (cooldownSec > 0L) {
+            providerCooldownUntilMs.put(providerName, System.currentTimeMillis() + (cooldownSec * 1_000L));
+        }
     }
 
     private static List<GeneratedQuestion> parseAndValidateQuestions(JsonNode root, int requestedCount, String focusArea) {

@@ -19,6 +19,7 @@ import com.careerpilot.user.User;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -245,63 +246,86 @@ public class JobFinderService {
             sourceStatuses = buildCachedSourceStatuses(cacheMsg);
         }
 
-        // Step 3: Load cached listings + user actions + profile DTO in one short read-only transaction
+        // Step 3: Load user actions, metadata & profile DTO once, then stream cached listings in
+        // keyset-paginated read-only batches (500 rows/tx) to avoid full-table heap spikes on 512 MB instances.
         long cacheLoadStartNs = System.nanoTime();
         final Long profileId = profile.getId();
-        record CachedData(
-                List<JobListing> listings,
+        record SearchMeta(
                 Map<Long, JobUserAction> actionsByListingId,
                 LocalDateTime lastRefreshed,
-                JobFinderDtos.ProfileResponse profileResponse
+                JobFinderDtos.ProfileResponse profileResponse,
+                JobMatchingService.CandidateProfileContext profileContext,
+                JobFinderProfile freshProfile
         ) {}
-        CachedData cachedData = readTx.execute(status -> {
-            List<JobListing> listings = listingRepository.findAll();
+        SearchMeta meta = readTx.execute(status -> {
             Map<Long, JobUserAction> actions = actionRepository.findAllByUserId(userId).stream()
                     .collect(Collectors.toMap(a -> a.getListing().getId(), a -> a, (a, b) -> a));
             LocalDateTime refreshedAt = listingRepository.findTopByOrderByFetchedAtDesc()
                     .map(JobListing::getFetchedAt)
                     .orElse(null);
             JobFinderProfile freshProfile = profileRepository.findById(profileId).orElseThrow();
-            return new CachedData(
-                    listings,
+            return new SearchMeta(
                     actions,
                     refreshedAt,
-                    JobFinderDtos.ProfileResponse.from(freshProfile, objectMapper)
+                    JobFinderDtos.ProfileResponse.from(freshProfile, objectMapper),
+                    matchingService.prepareProfileContext(freshProfile),
+                    freshProfile
             );
         });
-        long cacheLoadMs = elapsedMs(cacheLoadStartNs);
 
-        // Step 4: Filter & score outside DB transaction with precomputed profile context and zero entity mutation
-        long filterStartNs = System.nanoTime();
-        List<JobListing> allListings = cachedData.listings();
-        Map<Long, JobUserAction> actionsByListingId = cachedData.actionsByListingId();
-        JobMatchingService.CandidateProfileContext profileContext = matchingService.prepareProfileContext(profile);
+        Map<Long, JobUserAction> actionsByListingId = meta.actionsByListingId();
+        JobMatchingService.CandidateProfileContext profileContext = meta.profileContext();
+        JobFinderProfile activeProfile = meta.freshProfile();
 
-        List<JobListing> eligibleListings = new ArrayList<>();
+        List<ScoredListing> scoredCandidates = new ArrayList<>();
         Map<String, Integer> rejectedByReason = new LinkedHashMap<>();
+        int totalCachedListings = 0;
         int cachedIndiaCount = 0;
         int cachedFresherCount = 0;
-        for (JobListing listing : allListings) {
-            if (listing.isIndiaEligible()) {
-                cachedIndiaCount++;
+        int batchCount = 0;
+        long totalLoadNs = 0L;
+        long totalFilterNs = 0L;
+        Long lastId = 0L;
+        final int batchSize = 500;
+        final PageRequest pageReq = PageRequest.of(0, batchSize);
+
+        while (true) {
+            final Long cursorId = lastId;
+            long bLoadStart = System.nanoTime();
+            List<JobListing> batch = readTx.execute(status -> listingRepository.findBatchAfterId(cursorId, pageReq));
+            totalLoadNs += (System.nanoTime() - bLoadStart);
+            if (batch == null || batch.isEmpty()) {
+                break;
             }
-            if ("FRESHER".equalsIgnoreCase(listing.getExperienceLevel())) {
-                cachedFresherCount++;
+            batchCount++;
+            long bFilterStart = System.nanoTime();
+            for (JobListing listing : batch) {
+                totalCachedListings++;
+                if (listing.isIndiaEligible()) {
+                    cachedIndiaCount++;
+                }
+                if ("FRESHER".equalsIgnoreCase(listing.getExperienceLevel())) {
+                    cachedFresherCount++;
+                }
+                String rejectionReason = strictFilterService.explainRejection(listing, request, activeProfile);
+                if (rejectionReason == null) {
+                    scoredCandidates.add(new ScoredListing(
+                            listing,
+                            toRecommendationItem(profileContext, listing, actionsByListingId.get(listing.getId()))
+                    ));
+                } else {
+                    rejectedByReason.merge(rejectionReason, 1, Integer::sum);
+                }
             }
-            String rejectionReason = strictFilterService.explainRejection(listing, request, profile);
-            if (rejectionReason == null) {
-                eligibleListings.add(listing);
-            } else {
-                rejectedByReason.merge(rejectionReason, 1, Integer::sum);
+            totalFilterNs += (System.nanoTime() - bFilterStart);
+            lastId = batch.get(batch.size() - 1).getId();
+            if (batch.size() < batchSize) {
+                break;
             }
         }
 
-        List<ScoredListing> scoredCandidates = eligibleListings.stream()
-                .map(listing -> new ScoredListing(
-                        listing,
-                        toRecommendationItem(profileContext, listing, actionsByListingId.get(listing.getId()))
-                ))
-                .toList();
+        long cacheLoadMs = totalLoadNs / 1_000_000L;
+        long filterStartNs = System.nanoTime();
         List<JobFinderDtos.JobRecommendationItem> matchingFilters = deduplicateRecommendationItems(scoredCandidates);
         int dedupCollapsedInSearch = scoredCandidates.size() - matchingFilters.size();
 
@@ -329,14 +353,14 @@ public class JobFinderService {
                 .filter(item -> matchesView(item, view))
                 .sorted(buildComparator(request.sortBy()))
                 .toList();
-        long filterMatchMs = elapsedMs(filterStartNs);
+        long filterMatchMs = (totalFilterNs / 1_000_000L) + elapsedMs(filterStartNs);
 
         int refreshDuplicateCollapsed = sourceStatuses.stream()
                 .mapToInt(JobFinderDtos.SourceStatusItem::duplicateCount)
                 .sum() + dedupCollapsedInSearch;
 
         JobFinderDtos.SearchDiagnostics diagnostics = new JobFinderDtos.SearchDiagnostics(
-                allListings.size(),
+                totalCachedListings,
                 matchingFilters.size(),
                 filteredForView.size(),
                 cachedIndiaCount,
@@ -345,9 +369,9 @@ public class JobFinderService {
                 rejectedByReason
         );
 
-        JobFinderDtos.ProfileResponse profileResponse = cachedData.profileResponse();
-        log.info("JobFinder search completed: refreshed={} cacheStale={} cached={} eligible={} dedupCollapsed={} returned={} refreshMs={} cacheLoadMs={} filterMatchMs={} totalMs={}",
-                refreshed, cacheStale, allListings.size(), matchingFilters.size(), dedupCollapsedInSearch, filteredForView.size(),
+        JobFinderDtos.ProfileResponse profileResponse = meta.profileResponse();
+        log.info("JobFinder search completed: refreshed={} cacheStale={} batches={} cached={} eligible={} dedupCollapsed={} returned={} refreshMs={} cacheLoadMs={} filterMatchMs={} totalMs={}",
+                refreshed, cacheStale, batchCount, totalCachedListings, matchingFilters.size(), dedupCollapsedInSearch, filteredForView.size(),
                 refreshMs, cacheLoadMs, filterMatchMs, elapsedMs(totalStartNs));
 
         return new JobFinderDtos.SearchResponse(
@@ -355,7 +379,7 @@ public class JobFinderService {
                 filteredForView,
                 sourceStatuses,
                 new JobFinderDtos.SearchCounts(recommendedCount, savedCount, dismissedCount, expiredCount),
-                cachedData.lastRefreshed(),
+                meta.lastRefreshed(),
                 diagnostics
         );
     }

@@ -12,10 +12,14 @@ public class AiProperties {
 
     private String provider = "groq";
     private List<String> fallbackProviders = new ArrayList<>(List.of("openrouter", "gemini"));
-    private int maxRetries = 2;
-    private long retryDelayMs = 500L;
-    private int connectTimeoutMs = 8_000;
-    private int readTimeoutMs = 20_000;
+    private int maxRetries = 1;
+    private long retryDelayMs = 250L;
+    private int connectTimeoutMs = 5_000;
+    private int readTimeoutMs = 12_000;
+    private long totalDeadlineMs = 38_000L;
+    private boolean retryOnRateLimit = true;
+    private long providerCooldownSeconds = 0L;
+    private long badConfigCooldownSeconds = 300L;
     private ProviderConfig groq = new ProviderConfig();
     private ProviderConfig openrouter = new ProviderConfig();
     private ProviderConfig gemini = new ProviderConfig();
@@ -66,6 +70,38 @@ public class AiProperties {
 
     public void setReadTimeoutMs(int readTimeoutMs) {
         this.readTimeoutMs = Math.max(1_000, readTimeoutMs);
+    }
+
+    public long getTotalDeadlineMs() {
+        return totalDeadlineMs;
+    }
+
+    public void setTotalDeadlineMs(long totalDeadlineMs) {
+        this.totalDeadlineMs = Math.max(5_000L, totalDeadlineMs);
+    }
+
+    public boolean isRetryOnRateLimit() {
+        return retryOnRateLimit;
+    }
+
+    public void setRetryOnRateLimit(boolean retryOnRateLimit) {
+        this.retryOnRateLimit = retryOnRateLimit;
+    }
+
+    public long getProviderCooldownSeconds() {
+        return providerCooldownSeconds;
+    }
+
+    public void setProviderCooldownSeconds(long providerCooldownSeconds) {
+        this.providerCooldownSeconds = Math.max(0L, providerCooldownSeconds);
+    }
+
+    public long getBadConfigCooldownSeconds() {
+        return badConfigCooldownSeconds;
+    }
+
+    public void setBadConfigCooldownSeconds(long badConfigCooldownSeconds) {
+        this.badConfigCooldownSeconds = Math.max(0L, badConfigCooldownSeconds);
     }
 
     public ProviderConfig getGemini() {

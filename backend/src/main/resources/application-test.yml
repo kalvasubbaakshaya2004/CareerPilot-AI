@@ -37,6 +37,9 @@ careerpilot:
     retry-delay-ms: 0
     connect-timeout-ms: 5000
     read-timeout-ms: 10000
+    total-deadline-ms: 30000
+    retry-on-rate-limit: false
+    provider-cooldown-seconds: 0
     gemini:
       api-key: test-key
       model: gemini-3.5-flash-lite

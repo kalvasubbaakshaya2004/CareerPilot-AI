@@ -1,7 +1,7 @@
 const FALLBACK_BASE_URL = import.meta.env.PROD ? '' : 'http://localhost:8080';
 const DEFAULT_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? FALLBACK_BASE_URL).replace(/\/+$/, '');
 const DEFAULT_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 50000);
-const AI_TIMEOUT_MS = Number(import.meta.env.VITE_AI_TIMEOUT_MS || 150000);
+const AI_TIMEOUT_MS = Number(import.meta.env.VITE_AI_TIMEOUT_MS || 60000);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
